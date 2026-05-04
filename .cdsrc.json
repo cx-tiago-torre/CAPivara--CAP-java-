@@ -1,0 +1,15 @@
+{
+  "build": {
+    "target": "gen",
+    "src": "db",
+    "options": {
+      "model": ["db", "srv"]
+    }
+  },
+  "requires": {
+    "db": "sqlite"
+  },
+  "features": {
+    "assert_integrity": "off"
+  }
+}

@@ -1,0 +1,153 @@
+# =============================================================================
+# CAPivara - Vulnerable CAP Java Application
+# File: srv/src/main/resources/application.yaml
+# =============================================================================
+#
+# VULNERABILITIES IN THIS FILE:
+#
+# [VULN-030] HARDCODED DATABASE CREDENTIALS
+#   Database username and password are hardcoded in the configuration file.
+#   Committing this file to source control exposes credentials to all repository
+#   readers. Should use environment variables or a secrets manager.
+#
+# [VULN-031] HARDCODED JWT SIGNING SECRET
+#   The XSUAA/JWT signing secret is a short, static, hardcoded string. Any
+#   attacker who reads this file can forge valid JWT tokens and impersonate
+#   any user — including the mock admin account.
+#
+# [VULN-032] ALL SPRING ACTUATOR ENDPOINTS EXPOSED
+#   management.endpoints.web.exposure.include=* exposes /actuator/heapdump
+#   (full JVM heap — contains all in-memory data including tokens),
+#   /actuator/env (all environment variables including secrets),
+#   /actuator/shutdown (allows remote application termination), and others.
+#
+# [VULN-033] VERBOSE LOGGING OF SENSITIVE DATA (Information Disclosure)
+#   TRACE-level logging is enabled for SQL, CDS, and Spring Security packages.
+#   All CDS/CQL queries (including parameter values), JWT validation steps,
+#   and HTTP request/response bodies are written to logs in plaintext,
+#   including passwords submitted via the AuthService login action.
+#
+# [VULN-034] MOCK AUTHENTICATION WITH HARDCODED CREDENTIALS
+#   cds.security.mock.enabled=true with hardcoded users and plaintext passwords
+#   provides a backdoor bypass of real XSUAA authentication. If this config
+#   reaches production (e.g., misconfigured profile), it creates default accounts.
+#
+# [VULN-035] DETAILED ERROR INFORMATION RETURNED TO CLIENTS
+#   server.error.include-stacktrace=always and include-message=always cause
+#   full Java stack traces and exception messages (which may contain SQL,
+#   internal paths, or credentials) to be returned in HTTP error responses.
+#
+# [VULN-036] H2 WEB CONSOLE ACCESSIBLE FROM ALL REMOTE HOSTS
+#   spring.h2.console.settings.web-allow-others=true allows any host — not just
+#   localhost — to access the H2 database console without authentication.
+#
+# =============================================================================
+
+spring:
+  application:
+    name: capivara-vulnerable-app
+
+  # VULN-030: Hardcoded credentials committed to source control.
+  datasource:
+    url: jdbc:h2:mem:capivara;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa                    # VULN-030: Default/weak username
+    password: password123           # VULN-030: Hardcoded weak password
+
+  # VULN-036: H2 console accessible from any remote host.
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+      settings:
+        web-allow-others: true      # VULN-036: Not restricted to localhost
+        trace: true                 # VULN-033: SQL trace in H2 console
+
+  # VULN-035: Detailed error information returned in HTTP responses.
+  mvc:
+    throw-exception-if-no-handler-found: true
+
+# VULN-032: All actuator management endpoints publicly exposed.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"                # VULN-032: heapdump, env, shutdown, threaddump, etc.
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always          # VULN-032: Internal health details exposed
+    env:
+      enabled: true                 # VULN-032: Environment variables exposed
+    heapdump:
+      enabled: true                 # VULN-032: Full heap dump accessible
+    shutdown:
+      enabled: true                 # VULN-032: Remote shutdown allowed
+    logfile:
+      enabled: true                 # VULN-032: Application logs accessible remotely
+    loggers:
+      enabled: true                 # VULN-032: Log levels changeable remotely
+
+# CAP Java / CDS configuration
+cds:
+  # VULN-034: Mock authentication with hardcoded credentials.
+  security:
+    mock:
+      enabled: true
+      users:
+        - name: "admin"
+          password: "admin"         # VULN-034: Trivially guessable hardcoded admin password
+          roles:
+            - "admin"
+            - "viewer"
+              # VULN-031: Hardcoded JWT secret used to sign mock tokens.
+          additional-attributes:
+            jwt-signing-secret: "capivara_secret_do_not_use_in_prod"
+        - name: "alice"
+          password: "alice"         # VULN-034: Username equals password
+          roles:
+            - "viewer"
+        - name: "bob"
+          password: "bob123"        # VULN-034: Weak hardcoded password
+          roles:
+            - "editor"
+
+  # No limit on OData $expand depth — enables exponential query DoS (VULN-038).
+  odataV4:
+    endpoint:
+      path: /odata/v4
+
+  # Persistence SQL logging at TRACE exposes all query parameters.
+  persistence:
+    journal:
+      change-tracking: false        # Disables CAP change tracking (no audit trail)
+
+# VULN-033: TRACE-level logging for all sensitive packages.
+logging:
+  level:
+    root: DEBUG
+    com.sap.cds: TRACE              # VULN-033: All CDS queries logged with values
+    org.springframework.security: DEBUG  # VULN-033: Auth tokens and decisions logged
+    org.springframework.web: DEBUG  # VULN-033: All HTTP request/response bodies logged
+    org.hibernate.SQL: TRACE        # VULN-033: Every SQL statement logged
+    org.hibernate.type.descriptor.sql: TRACE  # VULN-033: Bind parameters logged in SQL
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+server:
+  port: 8080
+  # VULN-035: Full stack traces and exception messages in HTTP error responses.
+  error:
+    include-stacktrace: always
+    include-message: always
+    include-binding-errors: always
+    include-exception: true
+
+# VULN-031: Hardcoded signing key for JWT token validation.
+app:
+  jwt:
+    secret: "capivara-hardcoded-jwt-secret-1234567890abcdef"
+    expiration: 86400000
+  encryption:
+    key: "0123456789abcdef"         # VULN-031: Hardcoded symmetric encryption key (16 bytes AES)
+    algorithm: "DES"                # Weak algorithm (see VULN-080)

@@ -1,0 +1,31 @@
+{
+  "name": "capivara-vulnerable-app",
+  "version": "1.0.0",
+  "description": "Intentionally vulnerable SAP CAP Java application for SAST scanner benchmarking",
+  "repository": "https://github.com/example/capivara",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "cds-serve",
+    "build": "cds build",
+    "watch": "cds watch"
+  },
+  "dependencies": {
+    "@sap/cds": "^8",
+    "@sap/cds-dk": "^8",
+    "@sap/xssec": "^3"
+  },
+  "devDependencies": {
+    "@cap-js/sqlite": "^1"
+  },
+  "cds": {
+    "requires": {
+      "db": {
+        "kind": "sqlite",
+        "credentials": {
+          "url": ":memory:"
+        }
+      }
+    }
+  }
+}
